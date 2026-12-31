@@ -8,8 +8,7 @@ while you are still talking.
 
 ![Malayalam words appearing in a text editor as they are spoken, followed by an English sentence](assets/demo.gif)
 
-*Spoken in one go, on a 2-core Celeron laptop: "Do you know my name? What is your name?" in Malayalam, then "What is your name, man" in
-English.*
+*On a 2-core Celeron laptop, in Malayalam: "This works on my laptop without the internet", carrying on in English.*
 
 - **Works on old laptops.** It was built on a 2-core Celeron 3867U without AVX.
 - **Private.** Your voice never leaves the computer. The internet is only used once, to download a language.
