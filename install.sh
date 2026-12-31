@@ -15,9 +15,10 @@ main() {
 
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
+    trap 'exit 1' INT TERM
     echo "Downloading Mindu"
-    curl -fsSL -o "$tmp/$file" "$url/$file" || fail "The download failed."
-    curl -fsSL -o "$tmp/$file.sha256" "$url/$file.sha256" || fail "The download failed."
+    get --progress-bar "$file"
+    get -s "$file.sha256"
     (cd "$tmp" && sha256sum -c --quiet "$file.sha256") || fail "The download is damaged. Try again."
     tar -xzf "$tmp/$file" -C "$tmp" mindu
 
@@ -38,6 +39,12 @@ main() {
     else
         echo "Next, choose your languages: $run setup"
     fi
+}
+
+# get <curl option> <file>: moves on from servers that don't answer, and tries stalled downloads again
+get() {
+    curl -fL "$1" --connect-timeout 8 --speed-limit 1000 --speed-time 15 --retry 4 --retry-connrefused \
+        -o "$tmp/$2" "$url/$2" || fail "The download failed. Try again in a while."
 }
 
 fail() {
