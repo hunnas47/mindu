@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 
 use tinyasr::{Files, Models, Transcription, Word};
 use x11rb::connection::Connection as _;
-use x11rb::protocol::xproto::{ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyButMask};
+use x11rb::protocol::Event;
+use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyButMask};
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -193,6 +194,17 @@ fn piece() -> f32 {
     std::env::var("PARAYU_PIECE").ok().and_then(|s| s.parse().ok()).unwrap_or(PIECE)
 }
 
+/// The Malayalam model likes to end with a quote that nothing opened, and the engine may add a full stop: "?'" or "?'."
+fn drop_stray_quote(s: &mut String) {
+    let end = s.strip_suffix('.').unwrap_or(s);
+    if let Some(q) = end.chars().last().filter(|c| matches!(c, '\'' | '"'))
+        && end[..end.len() - 1].ends_with(['.', '?', '!'])
+        && end.matches(q).count() % 2 == 1
+    {
+        s.truncate(end.len() - 1);
+    }
+}
+
 /// Never holds a newline: Enter would send a half-finished message.
 fn text(words: &[Word]) -> String {
     let mut s = String::new();
@@ -202,13 +214,7 @@ fn text(words: &[Word]) -> String {
         }
         s.extend(w.text.chars().map(|c| if c.is_control() { ' ' } else { c }));
     }
-    // the Malayalam model likes to end with a quote that nothing opened
-    if let Some(q) = s.chars().last().filter(|c| matches!(c, '\'' | '"'))
-        && s[..s.len() - 1].ends_with(['.', '?', '!'])
-        && s.matches(q).count() % 2 == 1
-    {
-        s.pop();
-    }
+    drop_stray_quote(&mut s);
     s
 }
 
@@ -235,6 +241,60 @@ struct Writer {
     window: u32,
     /// Keys the layout leaves unused, and the letter each one types now, last used when.
     spare: Vec<(u8, Option<(char, Instant)>)>,
+    /// Whether an input method (IBus, Fcitx) is in use. It inserts letters the layout lacks itself, but hands spaces and
+    /// Backspace back to the app, which puts them behind the keys it has yet to read: later letters would overtake them.
+    im: bool,
+    /// Whether the last key was one of those.
+    plain: bool,
+    ping: Ping,
+}
+
+/// Asks an app whether it has read all its keys, as window managers do to find frozen ones.
+struct Ping {
+    protocols: u32,
+    ping: u32,
+    count: u32,
+}
+
+impl Ping {
+    fn new(x: &RustConnection, root: u32) -> Res<Ping> {
+        let atom = |name: &str| -> Res<u32> { Ok(x.intern_atom(false, name.as_bytes())?.reply()?.atom) };
+        // the answers go to the root window
+        x.change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY))?;
+        Ok(Ping { protocols: atom("WM_PROTOCOLS")?, ping: atom("_NET_WM_PING")?, count: 0 })
+    }
+
+    /// The window that answers for `window`: itself or one around it.
+    fn target(&self, x: &RustConnection, mut window: u32, root: u32) -> Option<u32> {
+        while window > 1 && window != root {
+            let p = x.get_property(false, window, self.protocols, AtomEnum::ATOM, 0, 32).ok()?.reply().ok()?;
+            if p.value32().is_some_and(|mut v| v.any(|a| a == self.ping)) {
+                return Some(window);
+            }
+            window = x.query_tree(window).ok()?.reply().ok()?.parent;
+        }
+        None
+    }
+
+    /// Waits for the answer. False: there is none.
+    fn wait(&mut self, x: &RustConnection, window: u32, root: u32) -> Res<bool> {
+        self.count += 1;
+        x.send_event(false, window, EventMask::NO_EVENT, ClientMessageEvent::new(32, window, self.protocols, [self.ping, self.count, window, 0, 0]))?;
+        x.flush()?;
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(1) {
+            while let Some(e) = x.poll_for_event()? {
+                if let Event::ClientMessage(m) = e
+                    && m.window == root
+                    && m.data.as_data32()[..2] == [self.ping, self.count]
+                {
+                    return Ok(true);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Ok(false)
+    }
 }
 
 impl Writer {
@@ -247,7 +307,8 @@ impl Writer {
         let i = map.keysyms.chunks(map.keysyms_per_keycode as usize).position(|k| k[0] == BACKSPACE).ok_or("The keyboard has no Backspace.")?;
         let unused = |k: &[u32]| k.iter().all(|s| *s == 0);
         let spare = map.keysyms.chunks(map.keysyms_per_keycode as usize).zip(min..=u8::MAX).filter(|(k, _)| unused(k)).map(|(_, c)| (c, None)).collect();
-        Ok(Writer { x, root, backspace: min + i as u8, typed: String::new(), window: 0, spare })
+        let im = ["GTK_IM_MODULE", "QT_IM_MODULE", "XMODIFIERS"].iter().any(|v| std::env::var(v).is_ok_and(|v| v.contains("ibus") || v.contains("fcitx")));
+        Ok(Writer { root, backspace: min + i as u8, typed: String::new(), window: 0, spare, im, plain: false, ping: Ping::new(&x, root)?, x })
     }
 
     /// Makes the current piece read `want`. Backspaces only over its own text, in the window it typed it into.
@@ -301,12 +362,30 @@ impl Writer {
         Ok(())
     }
 
-    fn erase(&self, n: usize) -> Res<()> {
+    fn erase(&mut self, n: usize) -> Res<()> {
+        self.plain = true;
         for _ in 0..n {
             self.x.xtest_fake_input(KEY_PRESS_EVENT, self.backspace, 0, self.root, 0, 0, 0)?;
             self.x.xtest_fake_input(KEY_RELEASE_EVENT, self.backspace, 0, self.root, 0, 0, 0)?;
             self.x.sync()?;
             std::thread::sleep(Duration::from_millis(3));
+        }
+        Ok(())
+    }
+
+    /// Waits until the app has inserted the last space, or done the last Backspace.
+    fn catch_up(&mut self) -> Res<()> {
+        if !self.im {
+            return Ok(());
+        }
+        let focus = self.x.get_input_focus()?.reply()?.focus;
+        let app = self.ping.target(&self.x, focus, self.root);
+        // it has read the key and asked the input method; gets the answer; has acted on it
+        for pause in [25, 0] {
+            if !app.is_some_and(|w| self.ping.wait(&self.x, w, self.root).unwrap_or(false)) {
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            std::thread::sleep(Duration::from_millis(pause));
         }
         Ok(())
     }
@@ -330,6 +409,7 @@ impl Writer {
         if !s.is_ascii() {
             return self.put_unicode(s);
         }
+        self.plain = true;
         let ok = Command::new("xdotool").args(["type", "--delay", "3", "--file", "-"]).stdin(Stdio::piped()).spawn().and_then(|mut c| {
             c.stdin.take().unwrap().write_all(s.as_bytes())?;
             c.wait()
@@ -378,6 +458,11 @@ impl Writer {
                 std::thread::sleep(Duration::from_millis(150));
             }
             for i in run {
+                let plain = self.spare[i].1.is_some_and(|(c, _)| c.is_ascii());
+                if self.plain && !plain {
+                    self.catch_up()?;
+                }
+                self.plain = plain;
                 self.x.xtest_fake_input(KEY_PRESS_EVENT, self.spare[i].0, 0, self.root, 0, 0, 0)?;
                 self.x.xtest_fake_input(KEY_RELEASE_EVENT, self.spare[i].0, 0, self.root, 0, 0, 0)?;
                 self.x.sync()?;
@@ -712,5 +797,14 @@ mod tests {
         assert_eq!(new_words("ask not", "Ask not what. "), " what. ");
         assert_eq!(new_words("ask not", "Ask not"), "");
         assert_eq!(new_words("ask nod what", "Ask not "), "");
+    }
+
+    #[test]
+    fn stray_quotes_go() {
+        for (from, to) in [("ആണോ?'.", "ആണോ?"), ("ആണ്.'", "ആണ്."), ("He said \"go.\"", "He said \"go.\""), ("the dogs'.", "the dogs'."), ("Yes.", "Yes."), ("", "")] {
+            let mut s = from.to_string();
+            drop_stray_quote(&mut s);
+            assert_eq!(s, to);
+        }
     }
 }
