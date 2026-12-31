@@ -1,16 +1,16 @@
 [package]
-name = "parayu"
-version = "0.1.0"
+name = "mindu"
+version = "0.1.1"
 edition = "2024"
 license = "Apache-2.0"
 description = "Offline voice typing for Linux, in Malayalam, English and more"
-repository = "https://github.com/hunnas47/parayu"
+repository = "https://github.com/hunnas47/mindu"
 keywords = ["dictation", "speech-to-text", "voice-typing", "malayalam", "x11"]
 categories = ["command-line-utilities", "accessibility"]
 
 [dependencies]
 tinyasr = { path = "vendor/tinyasr" }
-x11rb = { version = "0.13", features = ["xtest"] }
+x11rb = { version = "0.13", features = ["xtest", "xinput", "xkb"] }
 libc = "0.2"
 
 [profile.release]

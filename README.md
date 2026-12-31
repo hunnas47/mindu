@@ -1,9 +1,9 @@
-# Parayu
+# Mindu
 
 **Offline voice typing for Linux, in Malayalam and English, with 72 more languages to try.**
 No cloud. No GPU. Nothing left running in the background.
 
-*Parayu* (പറയൂ) is Malayalam for "speak". Press a key, talk, and the words appear in whatever window you are in,
+*Mindu* (മിണ്ടൂ) is Malayalam for "speak up". Press a key, talk, and the words appear in whatever window you are in,
 while you are still talking.
 
 ![Malayalam words appearing in a text editor as they are spoken, followed by an English sentence](assets/demo.gif)
@@ -21,21 +21,21 @@ while you are still talking.
 You need 64-bit x86 Linux and an **X11** session. Wayland is not supported yet.
 
 **Debian, Ubuntu, Mint** (22.04, 12, 21 or newer): download
-[parayu_amd64.deb](https://github.com/hunnas47/parayu/releases/latest/download/parayu_amd64.deb), then
+[mindu_amd64.deb](https://github.com/hunnas47/mindu/releases/latest/download/mindu_amd64.deb), then
 
 ```sh
-sudo apt install ./parayu_amd64.deb
-parayu setup
+sudo apt install ./mindu_amd64.deb
+mindu setup
 ```
 
 **Other distributions:** this installs into `~/.local/bin` without root, and starts the setup. It says if a tool is missing.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/hunnas47/parayu/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/hunnas47/mindu/main/install.sh | sh
 ```
 
-`parayu setup` asks which languages you want and downloads them. On i3 it offers to add the shortcut. On other desktops,
-add one in the keyboard settings that runs `parayu`.
+`mindu setup` asks which languages you want and downloads them. On i3 it offers to add the shortcut. On other desktops,
+add one in the keyboard settings that runs `mindu`.
 
 <details>
 <summary>Build from source</summary>
@@ -43,11 +43,11 @@ add one in the keyboard settings that runs `parayu`.
 With a recent [Rust](https://rustup.rs), and `parec`, `xdotool`, `notify-send` and `curl` installed:
 
 ```sh
-git clone https://github.com/hunnas47/parayu
-cd parayu
+git clone https://github.com/hunnas47/mindu
+cd mindu
 cargo build --release
-install -Dm755 target/release/parayu ~/.local/bin/parayu
-parayu setup
+install -Dm755 target/release/mindu ~/.local/bin/mindu
+mindu setup
 ```
 
 </details>
@@ -55,7 +55,7 @@ parayu setup
 <details>
 <summary>Uninstall</summary>
 
-`sudo apt remove parayu`, or delete `~/.local/bin/parayu`. The languages and settings are in `~/.local/share/parayu`.
+`sudo apt remove mindu`, or delete `~/.local/bin/mindu`. The languages and settings are in `~/.local/share/mindu`.
 Remove the shortcut from your desktop's settings or i3 config.
 
 </details>
@@ -64,15 +64,15 @@ Remove the shortcut from your desktop's settings or i3 config.
 
 | | |
 |---|---|
-| `parayu` | start; again to stop. Put this on a shortcut, such as Ctrl+Space |
-| `parayu lang next` | switch between your languages |
-| `parayu cancel` | stop without typing the rest |
-| `parayu add Kozhikode` | listen for a word, name or phrase (up to 64) |
-| `parayu words`, `parayu remove Kozhikode` | see and change that list |
-| `parayu setup hi ta` | add languages |
-| `parayu doctor` | check what is missing |
+| `mindu` | start; again to stop. Put this on a shortcut, such as Ctrl+Space |
+| `mindu lang next` | switch between your languages |
+| `mindu cancel` | stop without typing the rest |
+| `mindu add Kozhikode` | listen for a word, name or phrase (up to 64) |
+| `mindu words`, `mindu remove Kozhikode` | see and change that list |
+| `mindu setup hi ta` | add languages |
+| `mindu doctor` | check what is missing |
 
-Leave the cursor where it is until it finishes: Parayu corrects its own words with Backspace. It never presses Enter.
+Leave the cursor where it is until it finishes: Mindu corrects its own words with Backspace. It never presses Enter.
 After a minute without words it stops by itself.
 
 ### A dot in the i3 bar
@@ -80,8 +80,8 @@ After a minute without words it stops by itself.
 Without a bar, a notification shows that it is listening. For i3blocks, add this to `~/.config/i3blocks/config`:
 
 ```ini
-[parayu]
-command=~/.local/bin/parayu status
+[mindu]
+command=~/.local/bin/mindu status
 interval=once
 signal=3
 markup=pango
@@ -90,14 +90,14 @@ markup=pango
 ## Languages
 
 Malayalam, Tamil, Telugu, Kannada, Hindi, Marathi, Urdu, Bengali, Gujarati, Punjabi, Odia, Assamese, Sinhala, English,
-and 60 others. `parayu setup` lists them all.
+and 60 others. `mindu setup` lists them all.
 
 How well a language works depends on its model; tinyasr publishes
 [error rates for each](https://dkaraush.github.io/tinyasr/benchmark.html). Expect to correct some words, more so in Tamil
 or Telugu than in English.
 
-**Tested so far:** English and Malayalam. The others use the same engine, but nobody has tried them in Parayu. If you
-speak one, please [open an issue](https://github.com/hunnas47/parayu/issues) and tell how it went.
+**Tested so far:** English and Malayalam. The others use the same engine, but nobody has tried them in Mindu. If you
+speak one, please [open an issue](https://github.com/hunnas47/mindu/issues) and tell how it went.
 
 Languages in Latin and Indic scripts appear as you speak. Others are typed a sentence at a time.
 
@@ -113,7 +113,7 @@ Languages in Latin and Indic scripts appear as you speak. Others are typed a sen
 again, and a word is typed once two passes in a row agree on it. When the sentence ends, a last pass corrects what
 changed. Letters your keyboard lacks are typed by lending them to unused keys, which are given back at the end.
 
-Parayu uses a copy of tinyasr with a few [changes](vendor/tinyasr/CHANGES.md), including faster code for processors
+Mindu uses a copy of tinyasr with a few [changes](vendor/tinyasr/CHANGES.md), including faster code for processors
 without AVX.
 
 ## License

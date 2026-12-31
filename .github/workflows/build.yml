@@ -20,17 +20,17 @@ jobs:
       - name: package
         run: |
           mkdir dist
-          tar czf dist/parayu-x86_64-linux.tar.gz -C target/release parayu -C "$PWD" LICENSE NOTICE README.md
-          packaging/deb.sh target/release/parayu dist/parayu_amd64.deb
+          tar czf dist/mindu-x86_64-linux.tar.gz -C target/release mindu -C "$PWD" LICENSE NOTICE README.md
+          packaging/deb.sh target/release/mindu dist/mindu_amd64.deb
           cd dist && for f in *; do sha256sum "$f" > "$f.sha256"; done
       - name: the installer works
         run: |
           python3 -m http.server -d dist 8000 & sleep 2
-          HOME=$(mktemp -d) PARAYU_URL=http://localhost:8000 PARAYU_NO_SETUP=1 sh -c './install.sh && "$HOME/.local/bin/parayu" lang'
-          sudo apt-get update -q && sudo apt-get install -qy ./dist/parayu_amd64.deb && /usr/bin/parayu lang
+          HOME=$(mktemp -d) MINDU_URL=http://localhost:8000 MINDU_NO_SETUP=1 sh -c './install.sh && "$HOME/.local/bin/mindu" lang'
+          sudo apt-get update -q && sudo apt-get install -qy ./dist/mindu_amd64.deb && /usr/bin/mindu lang
       - uses: actions/upload-artifact@v4
         with:
-          name: parayu
+          name: mindu
           path: dist
   release:
     needs: build
@@ -42,8 +42,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: parayu
+          name: mindu
           path: dist
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "Parayu ${GITHUB_REF_NAME#v}" --notes-file "packaging/notes/${GITHUB_REF_NAME#v}.md" --verify-tag
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "Mindu ${GITHUB_REF_NAME#v}" --notes-file "packaging/notes/${GITHUB_REF_NAME#v}.md" --verify-tag
         env:
           GH_TOKEN: ${{ github.token }}

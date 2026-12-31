@@ -21,7 +21,7 @@ fn has(cmd: &str) -> bool {
 
 pub fn needs_x11() -> Res<()> {
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        return Err("Parayu can't type on Wayland yet. Log in to an X11 (Xorg) session.".into());
+        return Err("Mindu can't type on Wayland yet. Log in to an X11 (Xorg) session.".into());
     }
     if std::env::var_os("DISPLAY").is_none() {
         return Err("There is no X11 display here.".into());
@@ -69,7 +69,7 @@ pub fn setup(args: &[&str]) -> Res<()> {
         answer = ask("\nWhich languages? Codes, the main one first, e.g. \"ml en\":")?;
         answer.split([' ', ',']).filter(|s| !s.is_empty()).collect()
     } else {
-        return Err("Which languages? e.g. parayu setup ml en".into());
+        return Err("Which languages? e.g. mindu setup ml en".into());
     };
     if langs.is_empty() {
         return Err("No language chosen.".into());
@@ -77,6 +77,7 @@ pub fn setup(args: &[&str]) -> Res<()> {
     if let Some(l) = langs.iter().find(|l| models::find(l).is_none()) {
         return Err(format!("There is no language \"{l}\".").into());
     }
+    let langs = crate::once_each(langs.into_iter());
     for l in &langs {
         let m = models::find(l).unwrap();
         if !m.path().exists() {
@@ -126,7 +127,7 @@ fn shortcut(typed: bool) -> Res<()> {
         return Ok(());
     }
     let lines = format!(
-        "\n# Voice typing (parayu): press to start, press again to stop\n\
+        "\n# Voice typing (mindu): press to start, press again to stop\n\
          bindsym --release Control+space exec --no-startup-id {exe}\n\
          bindsym --release $mod+Ctrl+space exec --no-startup-id {exe} lang next\n\
          bindsym --release $mod+Ctrl+Escape exec --no-startup-id {exe} cancel\n"
@@ -143,7 +144,7 @@ fn shortcut(typed: bool) -> Res<()> {
 }
 
 fn add_to_i3(path: &Path, config: &str, lines: &str) -> Res<()> {
-    let backup = path.with_file_name("config.before-parayu");
+    let backup = path.with_file_name("config.before-mindu");
     if !backup.exists() {
         fs::write(&backup, config)?;
     }

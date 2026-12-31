@@ -1,4 +1,4 @@
-// Modified for Parayu; see vendor/tinyasr/CHANGES.md.
+// Modified for Mindu; see vendor/tinyasr/CHANGES.md.
 //! Matrix kernels. Float: the micro-kernel is explicit NEON on aarch64; elsewhere it is written so LLVM
 //! auto-vectorizes it (SIMD128 on wasm, SSE on x86-64). Integer weights (`Quant`): see below.
 

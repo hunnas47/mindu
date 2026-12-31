@@ -1,14 +1,14 @@
 //! Voice typing for X11: one press starts listening, the next stops. Runs only while dictating.
 //!
-//! parayu setup [xx]  download languages and add the shortcut
-//! parayu doctor      check that everything it needs is there
-//! parayu             start, or stop and type what is left
-//! parayu cancel     stop without typing the rest
-//! parayu lang [xx]  show or set the language (en, ml, ...); "next": the next one in `languages`
-//! parayu words      list your own words; add W / remove W: change the list
-//! parayu status     the indicator, for i3blocks and other bars
-//! parayu type S     type S into the focused window (for testing)
-//! parayu file F [live]  print the text of raw f32le 16 kHz mono audio (for testing)
+//! mindu setup [xx]  download languages and add the shortcut
+//! mindu doctor      check that everything it needs is there
+//! mindu             start, or stop and type what is left
+//! mindu cancel     stop without typing the rest
+//! mindu lang [xx]  show or set the language (en, ml, ...); "next": the next one in `languages`
+//! mindu words      list your own words; add W / remove W: change the list
+//! mindu status     the indicator, for i3blocks and other bars
+//! mindu type S     type S into the focused window (for testing)
+//! mindu file F [live]  print the text of raw f32le 16 kHz mono audio (for testing)
 
 mod models;
 mod setup;
@@ -25,7 +25,9 @@ use std::time::{Duration, Instant};
 use tinyasr::{Files, Models, Transcription, Word};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::Event;
-use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyButMask};
+use x11rb::protocol::xinput::{self, ConnectionExt as _, XIEventMask};
+use x11rb::protocol::xkb::{self, ConnectionExt as _};
+use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyButMask, ModMask, PropMode};
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -49,6 +51,17 @@ const SETTLE: Duration = Duration::from_millis(250);
 /// As many as tinyasr takes.
 const MAX_WORDS: usize = 64;
 
+const HELP: &str = "\
+Offline voice typing. Put `mindu` on a keyboard shortcut: press it, speak, and press it again.
+
+mindu                start, or stop and type what is left
+mindu cancel         stop without typing the rest
+mindu setup [ml en]  download languages
+mindu lang [ml]      show or set the language; `lang next` goes to the next one
+mindu words          list your own words; `add WORD` and `remove WORD` change them
+mindu status         the indicator, for i3blocks and other bars
+mindu doctor         check that everything it needs is there";
+
 const LISTEN: u8 = 0;
 const STOP: u8 = 1;
 const CANCEL: u8 = 2;
@@ -64,11 +77,11 @@ fn home(rest: &str) -> PathBuf {
 }
 
 fn data() -> PathBuf {
-    std::env::var_os("PARAYU_DATA").map_or_else(|| home(".local/share/parayu"), PathBuf::from)
+    std::env::var_os("MINDU_DATA").map_or_else(|| home(".local/share/mindu"), PathBuf::from)
 }
 
 fn lock_path() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join("parayu.lock")
+    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join("mindu.lock")
 }
 
 /// Opens the lock file; true if this process now holds it. It frees itself when the holder dies.
@@ -95,7 +108,7 @@ fn has_bar() -> bool {
     match fs::read_to_string(data().join("indicator")).unwrap_or_default().trim() {
         "bar" | "none" => true,
         "notify" => false,
-        _ => fs::read_to_string(home(".config/i3blocks/config")).is_ok_and(|s| s.contains("parayu status")),
+        _ => fs::read_to_string(home(".config/i3blocks/config")).is_ok_and(|s| s.contains("mindu status")),
     }
 }
 
@@ -108,7 +121,7 @@ fn show(text: &str, ms: &str) {
         return refresh_bar();
     }
     let old = NOTE.load(Ordering::Relaxed).to_string();
-    let args = ["-a", "parayu", "-h", "string:x-dunst-stack-tag:parayu", "-h", "int:transient:1", "Parayu", text];
+    let args = ["-a", "mindu", "-h", "string:x-dunst-stack-tag:mindu", "-h", "int:transient:1", "Mindu", text];
     let id = Command::new("notify-send").args(["-p", "-r", &old, "-t", ms]).args(args).stderr(Stdio::null()).output();
     match id {
         Ok(o) if o.status.success() => NOTE.store(String::from_utf8_lossy(&o.stdout).trim().parse().unwrap_or(0), Ordering::Relaxed),
@@ -141,10 +154,17 @@ fn lang() -> String {
     fs::read_to_string(data().join("lang")).map(|s| s.trim().to_string()).ok().filter(|s| !s.is_empty()).unwrap_or("en".into())
 }
 
+/// The items without repeats, in order.
+fn once_each<T: PartialEq>(items: impl Iterator<Item = T>) -> Vec<T> {
+    let mut v = Vec::new();
+    items.for_each(|i| if !v.contains(&i) { v.push(i) });
+    v
+}
+
 /// The languages the shortcut goes through.
 fn languages() -> Vec<String> {
     let s = fs::read_to_string(data().join("languages")).unwrap_or_default();
-    let l: Vec<String> = s.split_whitespace().map(String::from).collect();
+    let l = once_each(s.split_whitespace().map(String::from));
     if l.is_empty() { vec![lang()] } else { l }
 }
 
@@ -169,29 +189,29 @@ fn transcription<'m>(models: &'m Models, lang: &str) -> Res<Transcription<'m>> {
 
 /// A short note that replaces the one before it.
 fn note(text: &str) {
-    let _ = Command::new("notify-send").args(["-a", "parayu", "-t", "1500", "-h", "string:x-dunst-stack-tag:parayu", "Parayu", text]).status();
+    let _ = Command::new("notify-send").args(["-a", "mindu", "-t", "1500", "-h", "string:x-dunst-stack-tag:mindu", "Mindu", text]).status();
 }
 
 /// The model file that has the language, e.g. "ta-te-kn-ml.tzf" for "ml".
 fn model_for(lang: &str) -> Res<PathBuf> {
-    let m = models::find(lang).ok_or_else(|| format!("There is no language \"{lang}\". See them all with: parayu setup"))?;
+    let m = models::find(lang).ok_or_else(|| format!("There is no language \"{lang}\". See them all with: mindu setup"))?;
     let p = m.path();
-    if p.exists() { Ok(p) } else { Err(format!("{} is not downloaded yet. Run: parayu setup {lang}", models::name(lang)).into()) }
+    if p.exists() { Ok(p) } else { Err(format!("{} is not downloaded yet. Run: mindu setup {lang}", models::name(lang)).into()) }
 }
 
 fn load(lang: &str) -> Res<Models> {
     let asr = fs::read(model_for(lang)?)?;
     let mut m = Models::load(Files { asr: &asr, vad: VAD })?;
-    m.set_threads(std::env::var("PARAYU_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4))));
+    m.set_threads(std::env::var("MINDU_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4))));
     Ok(m)
 }
 
 fn beam() -> usize {
-    std::env::var("PARAYU_BEAM").ok().and_then(|s| s.parse().ok()).unwrap_or(tinyasr::DEFAULT_BEAM)
+    std::env::var("MINDU_BEAM").ok().and_then(|s| s.parse().ok()).unwrap_or(tinyasr::DEFAULT_BEAM)
 }
 
 fn piece() -> f32 {
-    std::env::var("PARAYU_PIECE").ok().and_then(|s| s.parse().ok()).unwrap_or(PIECE)
+    std::env::var("MINDU_PIECE").ok().and_then(|s| s.parse().ok()).unwrap_or(PIECE)
 }
 
 /// The Malayalam model likes to end with a quote that nothing opened, and the engine may add a full stop: "?'" or "?'."
@@ -231,6 +251,17 @@ fn new_words(typed: &str, want: &str) -> String {
     s
 }
 
+/// How to turn `typed` into `want` when only what follows `own` can be erased: from where to erase, and what to type.
+fn change(typed: &str, own: usize, want: &str) -> (usize, String) {
+    let same: usize = typed.chars().zip(want.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum();
+    if same == typed.len() || same >= own && own < typed.len() {
+        (same, want[same..].into())
+    } else {
+        // out of reach: only the words that are new
+        (typed.len(), new_words(typed, want))
+    }
+}
+
 /// Types into the focused window, and corrects what it typed of the sentence being spoken.
 struct Writer {
     x: RustConnection,
@@ -239,6 +270,9 @@ struct Writer {
     /// What is typed of the current piece, and into which window.
     typed: String,
     window: u32,
+    /// Where in `typed` the part begins that is right before the cursor for sure, so that Backspace may take it back.
+    /// What came before is in another window, or the user has clicked or typed since.
+    own: usize,
     /// Keys the layout leaves unused, and the letter each one types now, last used when.
     spare: Vec<(u8, Option<(char, Instant)>)>,
     /// Whether an input method (IBus, Fcitx) is in use. It inserts letters the layout lacks itself, but hands spaces and
@@ -247,6 +281,58 @@ struct Writer {
     /// Whether the last key was one of those.
     plain: bool,
     ping: Ping,
+    user: User,
+}
+
+/// Notices clicks and typing that are not this program's.
+struct User {
+    /// Devices whose keys come from programs.
+    fake: Vec<u16>,
+    /// The first keysym of each keycode, from `min` on.
+    syms: Vec<u32>,
+    min: u8,
+    /// Modifiers held: with those, keys are shortcuts, such as the one that ends dictation.
+    held: Vec<u32>,
+    acted: bool,
+}
+
+impl User {
+    fn new(x: &RustConnection, root: u32, syms: Vec<u32>, min: u8) -> User {
+        let mut u = User { fake: Vec::new(), syms, min, held: Vec::new(), acted: false };
+        // an X server without XInput 2 only loses this check
+        let _ = u.listen(x, root);
+        u
+    }
+
+    fn listen(&mut self, x: &RustConnection, root: u32) -> Res<()> {
+        x.xinput_xi_query_version(2, 2)?.reply()?;
+        let all = x.xinput_xi_query_device(xinput::Device::ALL)?.reply()?.infos;
+        self.fake = all.iter().filter(|d| d.name.starts_with(b"Virtual core XTEST")).map(|d| d.deviceid).collect();
+        let mask = XIEventMask::RAW_KEY_PRESS | XIEventMask::RAW_KEY_RELEASE | XIEventMask::RAW_BUTTON_PRESS;
+        x.xinput_xi_select_events(root, &[xinput::EventMask { deviceid: xinput::Device::ALL_MASTER.into(), mask: vec![mask] }])?.check()?;
+        Ok(())
+    }
+
+    fn see(&mut self, e: &Event) {
+        match e {
+            // not the wheel
+            Event::XinputRawButtonPress(b) if !self.fake.contains(&b.sourceid) => self.acted |= b.detail <= 3,
+            Event::XinputRawKeyPress(k) if !self.fake.contains(&k.sourceid) => match self.sym(k.detail) {
+                // Shift and Caps Lock go with typing
+                0xffe1 | 0xffe2 | 0xffe5 | 0xffe6 => {}
+                0xffe3..=0xffee | 0xfe03 => self.held.push(k.detail),
+                // characters, Backspace, Tab, Enter, Delete, arrows, Home, End, Page Up and Down, the keypad
+                0x20..=0xff | 0x0100_0000.. | 0xff08..=0xff0d | 0xffff | 0xff50..=0xff58 | 0xff8d..=0xffb9 => self.acted |= self.held.is_empty(),
+                _ => {}
+            },
+            Event::XinputRawKeyRelease(k) => self.held.retain(|h| *h != k.detail),
+            _ => {}
+        }
+    }
+
+    fn sym(&self, key: u32) -> u32 {
+        (key as usize).checked_sub(self.min.into()).and_then(|i| self.syms.get(i)).copied().unwrap_or(0)
+    }
 }
 
 /// Asks an app whether it has read all its keys, as window managers do to find frozen ones.
@@ -254,6 +340,8 @@ struct Ping {
     protocols: u32,
     ping: u32,
     count: u32,
+    /// The window that last failed to answer. It is not asked again: each time would take the whole wait.
+    deaf: u32,
 }
 
 impl Ping {
@@ -261,7 +349,7 @@ impl Ping {
         let atom = |name: &str| -> Res<u32> { Ok(x.intern_atom(false, name.as_bytes())?.reply()?.atom) };
         // the answers go to the root window
         x.change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY))?;
-        Ok(Ping { protocols: atom("WM_PROTOCOLS")?, ping: atom("_NET_WM_PING")?, count: 0 })
+        Ok(Ping { protocols: atom("WM_PROTOCOLS")?, ping: atom("_NET_WM_PING")?, count: 0, deaf: 0 })
     }
 
     /// The window that answers for `window`: itself or one around it.
@@ -277,13 +365,17 @@ impl Ping {
     }
 
     /// Waits for the answer. False: there is none.
-    fn wait(&mut self, x: &RustConnection, window: u32, root: u32) -> Res<bool> {
+    fn wait(&mut self, x: &RustConnection, window: u32, root: u32, user: &mut User) -> Res<bool> {
+        if window == self.deaf {
+            return Ok(false);
+        }
         self.count += 1;
         x.send_event(false, window, EventMask::NO_EVENT, ClientMessageEvent::new(32, window, self.protocols, [self.ping, self.count, window, 0, 0]))?;
         x.flush()?;
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(1) {
             while let Some(e) = x.poll_for_event()? {
+                user.see(&e);
                 if let Event::ClientMessage(m) = e
                     && m.window == root
                     && m.data.as_data32()[..2] == [self.ping, self.count]
@@ -293,6 +385,7 @@ impl Ping {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
+        self.deaf = window;
         Ok(false)
     }
 }
@@ -305,10 +398,17 @@ impl Writer {
         let map = x.get_keyboard_mapping(min, x.setup().max_keycode - min + 1)?.reply()?;
         const BACKSPACE: u32 = 0xff08;
         let i = map.keysyms.chunks(map.keysyms_per_keycode as usize).position(|k| k[0] == BACKSPACE).ok_or("The keyboard has no Backspace.")?;
-        let unused = |k: &[u32]| k.iter().all(|s| *s == 0);
-        let spare = map.keysyms.chunks(map.keysyms_per_keycode as usize).zip(min..=u8::MAX).filter(|(k, _)| unused(k)).map(|(_, c)| (c, None)).collect();
+        // a run that was killed left its letters on these
+        let mark = x.intern_atom(false, b"_MINDU_KEYS")?.reply()?.atom;
+        let left = x.get_property(false, root, mark, AtomEnum::CARDINAL, 0, 64)?.reply()?.value;
+        let ours = |c: u8, k: &[u32]| left.contains(&c) && k[0] == k[1] && matches!(k[0], 0x20..=0xff | 0x0100_0000..);
+        let keys = || map.keysyms.chunks(map.keysyms_per_keycode as usize).zip(min..=u8::MAX);
+        let spare: Vec<_> = keys().filter(|(k, c)| k.iter().all(|s| *s == 0) || ours(*c, k)).map(|(_, c)| (c, None)).collect();
+        x.change_property8(PropMode::REPLACE, root, mark, AtomEnum::CARDINAL, &spare.iter().map(|(c, _)| *c).collect::<Vec<u8>>())?;
+        let user = User::new(&x, root, keys().map(|(k, _)| k[0]).collect(), min);
+        x.xkb_use_extension(1, 0)?.reply()?;
         let im = ["GTK_IM_MODULE", "QT_IM_MODULE", "XMODIFIERS"].iter().any(|v| std::env::var(v).is_ok_and(|v| v.contains("ibus") || v.contains("fcitx")));
-        Ok(Writer { root, backspace: min + i as u8, typed: String::new(), window: 0, spare, im, plain: false, ping: Ping::new(&x, root)?, x })
+        Ok(Writer { root, backspace: min + i as u8, typed: String::new(), window: 0, own: 0, user, spare, im, plain: false, ping: Ping::new(&x, root)?, x })
     }
 
     /// Makes the current piece read `want`. Backspaces only over its own text, in the window it typed it into.
@@ -319,20 +419,49 @@ impl Writer {
         if !self.no_modifiers()? {
             return Ok(());
         }
+        // Caps Lock would change the letters
+        let caps = u16::from(self.x.query_pointer(self.root)?.reply()?.mask) & u16::from(KeyButMask::LOCK) != 0;
+        if caps {
+            self.caps_lock(false)?;
+        }
+        let done = self.replace(want);
+        if caps {
+            self.caps_lock(true)?;
+        }
+        done
+    }
+
+    fn caps_lock(&self, on: bool) -> Res<()> {
+        let to = if on { ModMask::LOCK } else { ModMask::default() };
+        self.x.xkb_latch_lock_state(xkb::ID::USE_CORE_KBD.into(), ModMask::LOCK, to, false, xkb::Group::M1, ModMask::default(), false, 0)?;
+        self.x.sync()?;
+        Ok(())
+    }
+
+    /// Finds out whether `typed` is still right before the cursor. Returns the window with the focus.
+    fn look(&mut self) -> Res<u32> {
+        while let Some(e) = self.x.poll_for_event()? {
+            self.user.see(&e);
+        }
         let window = self.x.get_input_focus()?.reply()?.focus;
-        let same: usize = self.typed.chars().zip(want.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum();
-        let wrong = self.typed[same..].chars().count();
-        if wrong > 0 && window == self.window {
-            self.erase(wrong)?;
-            self.put(&want[same..])?;
-        } else if wrong > 0 {
-            // the user went elsewhere: only the words that are new
-            self.put(&new_words(&self.typed, want))?;
+        if std::mem::take(&mut self.user.acted) || window != self.window {
+            self.own = self.typed.len();
+        }
+        Ok(window)
+    }
+
+    fn replace(&mut self, want: &str) -> Res<()> {
+        self.window = self.look()?;
+        let (from, add) = change(&self.typed, self.own, want);
+        self.erase(self.typed[from..].chars().count())?;
+        self.put(&add)?;
+        if from < self.typed.len() || want.starts_with(&self.typed) {
+            self.own = self.own.min(want.len());
         } else {
-            self.put(&want[same..])?;
+            // of what was typed before, some stays wrong: only the new words can still change
+            self.own = if want.ends_with(&add) { want.len() - add.len() } else { want.len() };
         }
         self.typed = want.into();
-        self.window = window;
         Ok(())
     }
 
@@ -345,24 +474,30 @@ impl Writer {
         // it can end before the last words typed: those begin the next piece
         if let Some(rest) = self.typed.strip_prefix(&text) {
             self.typed = rest.into();
+            self.own = self.own.saturating_sub(text.len());
             return Ok(());
         }
         self.set(&text)?;
         self.typed.clear();
+        self.own = 0;
         Ok(())
     }
 
     /// The end: words typed early that the final text doesn't have go away.
     fn finish(&mut self) -> Res<()> {
-        let n = self.typed.chars().count();
-        if n > 0 && self.no_modifiers()? && self.x.get_input_focus()?.reply()?.focus == self.window {
-            self.erase(n)?;
+        if !self.typed.is_empty() && self.no_modifiers()? {
+            self.look()?;
+            self.erase(self.typed[self.own..].chars().count())?;
         }
         self.typed.clear();
+        self.own = 0;
         Ok(())
     }
 
     fn erase(&mut self, n: usize) -> Res<()> {
+        if n == 0 {
+            return Ok(());
+        }
         self.plain = true;
         for _ in 0..n {
             self.x.xtest_fake_input(KEY_PRESS_EVENT, self.backspace, 0, self.root, 0, 0, 0)?;
@@ -382,7 +517,7 @@ impl Writer {
         let app = self.ping.target(&self.x, focus, self.root);
         // it has read the key and asked the input method; gets the answer; has acted on it
         for pause in [25, 0] {
-            if !app.is_some_and(|w| self.ping.wait(&self.x, w, self.root).unwrap_or(false)) {
+            if !app.is_some_and(|w| self.ping.wait(&self.x, w, self.root, &mut self.user).unwrap_or(false)) {
                 std::thread::sleep(Duration::from_millis(60));
             }
             std::thread::sleep(Duration::from_millis(pause));
@@ -491,6 +626,9 @@ impl Drop for Writer {
                 let _ = self.map(*key, 0);
             }
         }
+        if let Ok(Ok(a)) = self.x.intern_atom(false, b"_MINDU_KEYS").map(|c| c.reply()) {
+            let _ = self.x.delete_property(self.root, a.atom);
+        }
         let _ = self.x.sync();
     }
 }
@@ -573,7 +711,7 @@ fn dictate(lock: &File) -> Res<()> {
     let lang = lang();
     model_for(&lang)?;
     // the microphone opens before the model loads, so the first words are not lost
-    let mut mic = Mic(Command::new("parec").args(["--format=float32le", "--rate=16000", "--channels=1", "--latency-msec=40", "--client-name=parayu"]).stdout(Stdio::piped()).spawn().map_err(|e| format!("parec: {e}"))?);
+    let mut mic = Mic(Command::new("parec").args(["--format=float32le", "--rate=16000", "--channels=1", "--latency-msec=40", "--client-name=mindu"]).stdout(Stdio::piped()).spawn().map_err(|e| format!("parec: {e}"))?);
     let mut out = mic.0.stdout.take().unwrap();
     let (tx, rx) = mpsc::channel::<Vec<f32>>();
     std::thread::spawn(move || {
@@ -773,16 +911,18 @@ fn run() -> Res<()> {
             }
             eprintln!("{secs:.1} s of audio: load {loaded:.2?}, recognize {:.2?}", start.elapsed() - loaded);
         }
-        _ => return Err("usage: parayu [setup [LANGUAGES] | doctor | toggle | cancel | status | lang [code | next] | words | add WORD | remove WORD | file <f32le>]".into()),
+        ["help" | "--help" | "-h"] => println!("{HELP}"),
+        ["--version" | "-V"] => println!("mindu {}", env!("CARGO_PKG_VERSION")),
+        _ => return Err("There is no such command. See: mindu help".into()),
     }
     Ok(())
 }
 
 fn main() {
     if let Err(e) = run() {
-        eprintln!("parayu: {e}");
+        eprintln!("mindu: {e}");
         // started by a key, there is no terminal to read
-        let _ = Command::new("notify-send").args(["-a", "parayu", "Parayu", &e.to_string()]).status();
+        let _ = Command::new("notify-send").args(["-a", "mindu", "Mindu", &e.to_string()]).status();
         std::process::exit(1);
     }
 }
@@ -797,6 +937,23 @@ mod tests {
         assert_eq!(new_words("ask not", "Ask not what. "), " what. ");
         assert_eq!(new_words("ask not", "Ask not"), "");
         assert_eq!(new_words("ask nod what", "Ask not "), "");
+    }
+
+    #[test]
+    fn only_own_text_is_erased() {
+        // all of it is in reach
+        assert_eq!(change("ask nod", 0, "ask not what"), (6, "t what".into()));
+        assert_eq!(change("ask", 0, "ask not"), (3, " not".into()));
+        assert_eq!(change("ask", 3, "ask not"), (3, " not".into()));
+        // another window since "ask not": the mistake before stays, that after goes
+        assert_eq!(change("ask not wat", 7, "ask not what"), (9, "hat".into()));
+        assert_eq!(change("ask not what", 7, "Asked nod what you"), (12, " you".into()));
+        assert_eq!(change("ask not", 7, "ask nod what"), (7, " what".into()));
+    }
+
+    #[test]
+    fn languages_do_not_repeat() {
+        assert_eq!(once_each(["ml", "ml", "en", "ml"].iter()), [&"ml", &"en"]);
     }
 
     #[test]
