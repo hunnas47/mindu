@@ -1,6 +1,6 @@
 # Parayu
 
-**Offline voice typing for Linux, in Malayalam, Hindi, Tamil, English and 70 more languages.**
+**Offline voice typing for Linux, in Malayalam and English, with 72 more languages to try.**
 No cloud. No GPU. Nothing left running in the background.
 
 *Parayu* (പറയൂ) is Malayalam for "speak". Press a key, talk, and the words appear in whatever window you are in,

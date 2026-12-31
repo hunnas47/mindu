@@ -22,7 +22,7 @@ Depends: libc6 (>= 2.34), pulseaudio-utils, xdotool, libnotify-bin, curl, gzip, 
 Section: utils
 Priority: optional
 Homepage: https://github.com/hunnas47/parayu
-Description: offline voice typing in Malayalam, Hindi, Tamil, English and more
+Description: offline voice typing in Malayalam, English and more
  Press a key, talk, and the words appear in whatever window you are in, while
  you are still talking. Speech is recognized on this computer; the internet is
  only used to download languages. Needs an X11 session.
