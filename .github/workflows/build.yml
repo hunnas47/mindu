@@ -1,0 +1,24 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04 # its older glibc lets the program run on more distributions
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --release --workspace
+      - run: cargo build --release --locked
+      - run: |
+          cd target/release
+          tar czf parayu-x86_64-linux.tar.gz parayu
+          sha256sum parayu-x86_64-linux.tar.gz > parayu-x86_64-linux.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parayu-x86_64-linux
+          path: target/release/parayu-x86_64-linux.tar.gz*

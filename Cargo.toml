@@ -1,0 +1,21 @@
+[package]
+name = "parayu"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Offline voice typing for Linux, in Malayalam, Hindi, Tamil, English and more"
+repository = "https://github.com/hunnas47/parayu"
+keywords = ["dictation", "speech-to-text", "voice-typing", "malayalam", "x11"]
+categories = ["command-line-utilities", "accessibility"]
+
+[dependencies]
+tinyasr = { path = "vendor/tinyasr" }
+x11rb = { version = "0.13", features = ["xtest"] }
+libc = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[workspace] # so that `cargo test --workspace` includes tinyasr

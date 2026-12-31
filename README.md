@@ -1,0 +1,96 @@
+# Parayu
+
+**Offline voice typing for Linux, in Malayalam, Hindi, Tamil, English and 70 more languages.**
+No cloud. No GPU. Nothing left running in the background.
+
+*Parayu* (പറയൂ) is Malayalam for "speak". Press a key, talk, and the words appear in whatever window you are in,
+while you are still talking.
+
+<!-- demo.gif goes here -->
+
+- **Works on old laptops.** It was built on a 2-core Celeron 3867U without AVX.
+- **Private.** Your voice never leaves the computer. The internet is only used once, to download a language.
+- **Small.** One program, plus 30 to 40 MB to download per group of languages.
+- **Not a background app.** The shortcut starts it, and it exits when you stop.
+- **Knows your words.** Add names and terms it should listen for.
+
+## Install
+
+You need an **X11** session. Wayland is not supported yet.
+
+```sh
+sudo apt install pulseaudio-utils xdotool libnotify-bin curl   # Debian, Ubuntu, Mint
+```
+
+Build it with a recent [Rust](https://rustup.rs):
+
+```sh
+git clone https://github.com/hunnas47/parayu
+cd parayu
+cargo build --release
+install -Dm755 target/release/parayu ~/.local/bin/parayu
+parayu setup
+```
+
+`parayu setup` asks which languages you want and downloads them. On i3 it offers to add the shortcut. On other desktops,
+add one in the keyboard settings that runs `parayu`.
+
+## Use
+
+| | |
+|---|---|
+| `parayu` | start; again to stop. Put this on a shortcut, such as Ctrl+Space |
+| `parayu lang next` | switch between your languages |
+| `parayu cancel` | stop without typing the rest |
+| `parayu add Kozhikode` | listen for a word, name or phrase (up to 64) |
+| `parayu words`, `parayu remove Kozhikode` | see and change that list |
+| `parayu setup hi ta` | add languages |
+| `parayu doctor` | check what is missing |
+
+Leave the cursor where it is until it finishes: Parayu corrects its own words with Backspace. It never presses Enter.
+After a minute without words it stops by itself.
+
+### A dot in the i3 bar
+
+Without a bar, a notification shows that it is listening. For i3blocks, add this to `~/.config/i3blocks/config`:
+
+```ini
+[parayu]
+command=~/.local/bin/parayu status
+interval=once
+signal=3
+markup=pango
+```
+
+## Languages
+
+Malayalam, Tamil, Telugu, Kannada, Hindi, Marathi, Urdu, Bengali, Gujarati, Punjabi, Odia, Assamese, Sinhala, English,
+and 60 others. `parayu setup` lists them all.
+
+How well a language works depends on its model; tinyasr publishes
+[error rates for each](https://dkaraush.github.io/tinyasr/benchmark.html). Expect to correct some words, more so in Tamil
+or Telugu than in English.
+
+**Tested so far:** English and Malayalam. The others use the same engine, but nobody has tried them in Parayu. If you
+speak one, please [open an issue](https://github.com/hunnas47/parayu/issues) and tell how it went.
+
+Languages in Latin and Indic scripts appear as you speak. Others are typed a sentence at a time.
+
+## Limits
+
+- X11 only, for now.
+- Text appears a few seconds behind you on a slow computer, more so in Malayalam than in English.
+- One language at a time: English words in a Malayalam sentence come out in Malayalam letters.
+
+## How it works
+
+`parec` records the microphone. [tinyasr](https://github.com/dkaraush/tinyasr) recognizes the sentence so far again and
+again, and a word is typed once two passes in a row agree on it. When the sentence ends, a last pass corrects what
+changed. Letters your keyboard lacks are typed by lending them to unused keys, which are given back at the end.
+
+Parayu uses a copy of tinyasr with a few [changes](vendor/tinyasr/CHANGES.md), including faster code for processors
+without AVX.
+
+## License
+
+[Apache 2.0](LICENSE). See [NOTICE](NOTICE) for the work it builds on.
