@@ -19,13 +19,29 @@ English.*
 
 ## Install
 
-You need an **X11** session. Wayland is not supported yet.
+You need 64-bit x86 Linux and an **X11** session. Wayland is not supported yet.
+
+**Debian, Ubuntu, Mint** (22.04, 12, 21 or newer): download
+[parayu_amd64.deb](https://github.com/hunnas47/parayu/releases/latest/download/parayu_amd64.deb), then
 
 ```sh
-sudo apt install pulseaudio-utils xdotool libnotify-bin curl   # Debian, Ubuntu, Mint
+sudo apt install ./parayu_amd64.deb
+parayu setup
 ```
 
-Build it with a recent [Rust](https://rustup.rs):
+**Other distributions:** this installs into `~/.local/bin` without root, and starts the setup. It says if a tool is missing.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hunnas47/parayu/main/install.sh | sh
+```
+
+`parayu setup` asks which languages you want and downloads them. On i3 it offers to add the shortcut. On other desktops,
+add one in the keyboard settings that runs `parayu`.
+
+<details>
+<summary>Build from source</summary>
+
+With a recent [Rust](https://rustup.rs), and `parec`, `xdotool`, `notify-send` and `curl` installed:
 
 ```sh
 git clone https://github.com/hunnas47/parayu
@@ -35,8 +51,15 @@ install -Dm755 target/release/parayu ~/.local/bin/parayu
 parayu setup
 ```
 
-`parayu setup` asks which languages you want and downloads them. On i3 it offers to add the shortcut. On other desktops,
-add one in the keyboard settings that runs `parayu`.
+</details>
+
+<details>
+<summary>Uninstall</summary>
+
+`sudo apt remove parayu`, or delete `~/.local/bin/parayu`. The languages and settings are in `~/.local/share/parayu`.
+Remove the shortcut from your desktop's settings or i3 config.
+
+</details>
 
 ## Use
 

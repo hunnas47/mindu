@@ -11,14 +11,39 @@ jobs:
     runs-on: ubuntu-22.04 # its older glibc lets the program run on more distributions
     steps:
       - uses: actions/checkout@v4
+      - name: the tag is the version in Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo test --release --workspace
       - run: cargo build --release --locked
-      - run: |
-          cd target/release
-          tar czf parayu-x86_64-linux.tar.gz parayu
-          sha256sum parayu-x86_64-linux.tar.gz > parayu-x86_64-linux.tar.gz.sha256
+      - name: package
+        run: |
+          mkdir dist
+          tar czf dist/parayu-x86_64-linux.tar.gz -C target/release parayu -C "$PWD" LICENSE NOTICE README.md
+          packaging/deb.sh target/release/parayu dist/parayu_amd64.deb
+          cd dist && for f in *; do sha256sum "$f" > "$f.sha256"; done
+      - name: the installer works
+        run: |
+          python3 -m http.server -d dist 8000 & sleep 2
+          HOME=$(mktemp -d) PARAYU_URL=http://localhost:8000 PARAYU_NO_SETUP=1 sh -c './install.sh && "$HOME/.local/bin/parayu" lang'
+          sudo apt-get update -q && sudo apt-get install -qy ./dist/parayu_amd64.deb && /usr/bin/parayu lang
       - uses: actions/upload-artifact@v4
         with:
-          name: parayu-x86_64-linux
-          path: target/release/parayu-x86_64-linux.tar.gz*
+          name: parayu
+          path: dist
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: parayu
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "Parayu ${GITHUB_REF_NAME#v}" --notes-file "packaging/notes/${GITHUB_REF_NAME#v}.md" --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
