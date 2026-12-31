@@ -6,7 +6,10 @@ No cloud. No GPU. Nothing left running in the background.
 *Parayu* (പറയൂ) is Malayalam for "speak". Press a key, talk, and the words appear in whatever window you are in,
 while you are still talking.
 
-<!-- demo.gif goes here -->
+![Malayalam words appearing in a text editor as they are spoken, followed by an English sentence](assets/demo.gif)
+
+*Spoken in one go, on a 2-core Celeron laptop: "Do you know my name? What is your name?" in Malayalam, then "What is your name, man" in
+English.*
 
 - **Works on old laptops.** It was built on a 2-core Celeron 3867U without AVX.
 - **Private.** Your voice never leaves the computer. The internet is only used once, to download a language.
@@ -80,7 +83,7 @@ Languages in Latin and Indic scripts appear as you speak. Others are typed a sen
 
 - X11 only, for now.
 - Text appears a few seconds behind you on a slow computer, more so in Malayalam than in English.
-- One language at a time: English words in a Malayalam sentence come out in Malayalam letters.
+- You pick the language beforehand. Malayalam also understands some English, as in the recording above, but not reliably.
 
 ## How it works
 
