@@ -6,9 +6,13 @@ No cloud. No GPU. Nothing left running in the background.
 *Mindu* (മിണ്ടൂ) is Malayalam for "speak up". Press a key, talk, and the words appear in whatever window you are in,
 while you are still talking.
 
-![Malayalam words appearing in a text editor as they are spoken, followed by an English sentence](assets/demo.gif)
+![A Malayalam sentence appearing in Google Docs as it is spoken](assets/demo-ml.gif)
 
-*On a 2-core Celeron laptop, in Malayalam: "This works on my laptop without the internet", carrying on in English.*
+*Malayalam: "You can use this tool to speak Malayalam very easily, even without the help of the internet."*
+
+![English sentences appearing in Google Docs as they are spoken](assets/demo-en.gif)
+
+*Both recorded on a 2-core Celeron laptop, at normal speed.*
 
 - **Works on old laptops.** It was built on a 2-core Celeron 3867U without AVX.
 - **Private.** Your voice never leaves the computer. The internet is only used once, to download a language.
@@ -105,7 +109,7 @@ Languages in Latin and Indic scripts appear as you speak. Others are typed a sen
 
 - X11 only, for now.
 - Text appears a few seconds behind you on a slow computer, more so in Malayalam than in English.
-- You pick the language beforehand. Malayalam also understands some English, as in the recording above, but not reliably.
+- You pick the language beforehand. Malayalam also understands some English, but not reliably.
 
 ## How it works
 
